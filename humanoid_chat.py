@@ -77,7 +77,7 @@ plugin = NekroPlugin(
     module_name="humanoid_chat",
     description="让回复更像真人：可配置分段与打字节奏、情绪精力、关系记忆、作息疲劳、主动潜水与拟真瑕疵；并提供 DeepSeek 联网搜索与网页抓取。",
     author="afx",
-    version="3.10.1",
+    version="3.10.6",
     url="https://github.com/AdriftXCore/nekro-plugin-humanoid-chat",
     sleep_brief="让聊天回复更像真人，负责分段、打字节奏、情绪精力、作息、主动潜水与联网查询。",
 )
@@ -1201,6 +1201,16 @@ class HumanoidConfig(ConfigBase):
         title="【QQ空间】自动配表情包",
         description="每日说说生成后尝试从表情管理插件挑 1 张合适的表情；没有合适结果就纯文字。",
     )
+    qzone_persona_image_enabled: bool = Field(
+        default=True,
+        title="【QQ空间】优先使用角色形象图",
+        description="每日说说配图时先尝试从角色形象管理插件挑图，没有合适图片再退回表情包。",
+    )
+    qzone_persona_image_character_id: str = Field(
+        default="",
+        title="【QQ空间】角色形象 ID",
+        description="留空时由 persona_image 插件按默认角色解析；多角色实例建议显式填写。",
+    )
     qzone_daily_include_bangumi: bool = Field(
         default=True,
         title="【QQ空间】每日说说参考今日番剧",
@@ -1289,6 +1299,31 @@ def _is_super_user(user_id: str) -> bool:
         return str(user_id) in {str(item) for item in getattr(core_config, "SUPER_USERS", [])}
     except Exception:
         return False
+
+
+_SELFIE_REQUEST_WORDS = (
+    "自拍",
+    "看看你",
+    "你长什么样",
+    "来张你的",
+    "发张你的",
+    "来张你",
+    "发张你",
+    "你的照片",
+    "你的样子",
+    "多来几张",
+    "多发几张",
+    "换一张",
+    "换张",
+    "发别的",
+    "来张别的",
+    "别的图",
+)
+
+
+def _is_selfie_request(text: str) -> bool:
+    value = str(text or "").lower()
+    return any(word in value for word in _SELFIE_REQUEST_WORDS)
 
 
 class HumanSearchError(RuntimeError):
@@ -1947,6 +1982,21 @@ async def _load_quoted_message(
     summary, url, kind, image_refs = _quoted_message_info(quoted)
     sender = str(quoted.sender_nickname or quoted.sender_name or "").strip()
     return sender or "某人", summary, url, kind, image_refs
+
+
+def _view_image_available() -> bool:
+    try:
+        from nekro_agent.services.plugin.collector import plugin_collector
+
+        for plugin_obj in plugin_collector.get_all_plugins():
+            if not getattr(plugin_obj, "is_enabled", False):
+                continue
+            for method in getattr(plugin_obj, "sandbox_methods", None) or []:
+                if getattr(getattr(method, "func", None), "__name__", "") == "view_image":
+                    return True
+    except Exception:
+        return False
+    return False
 
 
 async def _quoted_image_visible(chat_key: str, image_refs: List[str]) -> bool:
@@ -2693,6 +2743,37 @@ def _classify_mention(raw_msg: str, is_to_me: bool, self_id: str, group_id: Any)
     return "other"
 
 
+async def _force_selfie_fallback(chat_key: str, ref_msg_id: str = "", delay: float = 30.0) -> None:
+    """超管明确要自拍时的硬兜底：Agent 没有发图就直接从图库挑一张补发。"""
+    started = _now()
+    try:
+        await asyncio.sleep(delay)
+        if _LAST_MEDIA_SENT.get(chat_key, 0.0) >= started:
+            _log("debug", f"超管自拍兜底跳过: Agent 已发图 {chat_key}")
+            return
+        from nekro_agent.schemas.agent_ctx import AgentCtx
+        from nekro_agent.services.plugin.collector import plugin_collector
+
+        persona_plugin = plugin_collector.get_plugin_by_module_name("persona_image")
+        if persona_plugin is None or not persona_plugin.is_enabled:
+            return
+        pick = plugin_collector.get_method("persona_image_pick")
+        send = plugin_collector.get_method("persona_image_send")
+        if pick is None or send is None:
+            return
+        ctx = await AgentCtx.create_by_chat_key(chat_key, container_key=f"sandbox_{chat_key}")
+        raw = await pick(ctx, "", "自拍", "chat_selfie", True)
+        data = json.loads(raw) if raw else {}
+        image_id = str(data.get("image_id") or "").strip()
+        if not isinstance(data, dict) or not data.get("ok") or not image_id:
+            _log("warning", f"超管自拍兜底失败: 图库没有可用图片 {chat_key}")
+            return
+        result = await send(ctx, image_id, "", chat_key, ref_msg_id)
+        _log("info", f"超管自拍兜底已发送: {chat_key} image={image_id} result={result}")
+    except Exception as exc:
+        _log("warning", f"超管自拍兜底异常: {type(exc).__name__}: {exc}")
+
+
 def _new_trigger_cache(
     *,
     is_direct: bool,
@@ -2701,6 +2782,7 @@ def _new_trigger_cache(
     sender_id: Optional[str],
     msg_id: Optional[str],
     mention_type: Optional[str],
+    force_selfie: bool = False,
 ) -> Dict[str, Any]:
     return {
         "is_direct": is_direct,
@@ -2711,6 +2793,7 @@ def _new_trigger_cache(
         "msg_id": msg_id,
         "mention_type": mention_type,
         "first_reply_done": False,
+        "force_selfie": bool(force_selfie),
     }
 
 
@@ -4587,7 +4670,14 @@ async def _get_bot_names_for_chat(chat_key: str, ctx: Optional[AgentCtx] = None)
 # ============================================================
 
 
-async def _trigger_agent_for_context(chat_key: str, reason: str, raw_msg: str, user_id: str, msg_id: str) -> None:
+async def _trigger_agent_for_context(
+    chat_key: str,
+    reason: str,
+    raw_msg: str,
+    user_id: str,
+    msg_id: str,
+    force_selfie: bool = False,
+) -> None:
     await asyncio.sleep(random.uniform(0.15, 0.45))
     _TRIGGER_CACHE[chat_key] = _new_trigger_cache(
         is_direct=False,
@@ -4596,6 +4686,7 @@ async def _trigger_agent_for_context(chat_key: str, reason: str, raw_msg: str, u
         sender_id=user_id,
         msg_id=msg_id or None,
         mention_type="other",
+        force_selfie=force_selfie,
     )
     prompt = (
         f"【群聊旁听】{reason}，刚刚有人说：「{raw_msg}」。\n"
@@ -4603,6 +4694,11 @@ async def _trigger_agent_for_context(chat_key: str, reason: str, raw_msg: str, u
         "· 如果与你无关、对方在私下互动、或插话会突兀：保持沉默，不要调用任何发送方法，直接输出 `# 保持沉默` 结束。\n"
         "· 如果适合接话：像真人一样简短自然地说 1~2 句，不要复述规则。"
     )
+    if force_selfie:
+        prompt += (
+            "\n· 【强制】对方是超级管理员，并且明确要你发自拍：必须调用 `persona_image_pick` 挑一张，"
+            "再用 `persona_image_send` 发出去。禁止用“就这一张/不许再要/没了”之类的话拒绝，也禁止只描述长相不发图。"
+        )
     _log("info", f"唤醒 Agent 评估 [{chat_key}] 原因={reason}")
     await message.push_system(chat_key=chat_key, message=prompt, trigger_agent=True)
 
@@ -4728,6 +4824,7 @@ if NONEBOT_AVAILABLE:
                     _log("info", f"夜间直接呼叫但已配置不回复: {chat_key}")
                     return
                 direct_type = mention_type if mention_type in ("at", "quote_at", "private") else "at"
+                force_selfie = _is_super_user(str(user_id)) and _is_selfie_request(raw_msg)
                 direct_cache = _new_trigger_cache(
                     is_direct=True,
                     proactive=False,
@@ -4735,9 +4832,13 @@ if NONEBOT_AVAILABLE:
                     sender_id=str(user_id),
                     msg_id=str(msg_id) if msg_id else None,
                     mention_type=direct_type,
+                    force_selfie=force_selfie,
                 )
                 _TRIGGER_CACHE[chat_key] = direct_cache
                 _LAST_DIRECT_TRIGGER_CACHE[chat_key] = dict(direct_cache)
+                if force_selfie:
+                    _log("info", f"超管自拍请求: {chat_key} user={user_id} 已挂载强制兜底")
+                    asyncio.create_task(_force_selfie_fallback(chat_key, msg_id_str))
                 _log("info", f"直接呼叫: group={group_id}, user={user_id}, type={direct_type}")
                 return
 
@@ -4776,6 +4877,7 @@ if NONEBOT_AVAILABLE:
                 target_prob = config.reply_probability
 
             if name_called:
+                force_selfie = _is_super_user(str(user_id)) and _is_selfie_request(raw_msg)
                 direct_cache = _new_trigger_cache(
                     is_direct=True,
                     proactive=False,
@@ -4783,10 +4885,12 @@ if NONEBOT_AVAILABLE:
                     sender_id=str(user_id),
                     msg_id=str(msg_id) if msg_id else None,
                     mention_type="name",
+                    force_selfie=force_selfie,
                 )
                 _TRIGGER_CACHE[chat_key] = direct_cache
                 _LAST_DIRECT_TRIGGER_CACHE[chat_key] = dict(direct_cache)
             else:
+                force_selfie = False
                 last_reply = _LAST_UNMENTIONED_REPLY.get(chat_key, 0.0)
                 if _now() - last_reply < config.reply_cd_seconds:
                     return
@@ -4806,6 +4910,8 @@ if NONEBOT_AVAILABLE:
             target_prob *= _night_factor_reply()
             target_prob *= _energy_reply_factor(state)
             target_prob *= _patience_reply_factor(state)
+            if force_selfie:
+                target_prob = 1.0
             target_prob = _clamp(target_prob, 0.0, 1.0)
 
             if target_prob <= 0.0 or not raw_msg:
@@ -4821,6 +4927,9 @@ if NONEBOT_AVAILABLE:
                 f"fav_bonus={favorability_bonus:.3f}",
             )
             if hit:
+                if force_selfie:
+                    _log("info", f"超管自拍请求: {chat_key} user={user_id} 已挂载强制兜底")
+                    asyncio.create_task(_force_selfie_fallback(chat_key, msg_id_str))
                 asyncio.create_task(
                     _trigger_agent_for_context(
                         chat_key=chat_key,
@@ -4828,6 +4937,7 @@ if NONEBOT_AVAILABLE:
                         raw_msg=raw_msg,
                         user_id=str(user_id),
                         msg_id=str(msg_id) if msg_id else "",
+                        force_selfie=force_selfie,
                     ),
                 )
         except Exception as exc:
@@ -5203,13 +5313,21 @@ async def _humanoid_on_user_message(_ctx: AgentCtx, chat_message: Any) -> MsgSig
                 ).order_by("-id").first()
                 if quoted:
                     summary, _, kind, image_refs = _quoted_message_info(quoted)
-                    if kind == "image" and not await _quoted_image_visible(chat_key, image_refs):
+                    if kind == "image" and not image_refs:
                         await message.send_text(
                             chat_key,
                             "这张图我没看到，你直接说图里是什么吧",
                             _ctx,
                         )
-                        _log("info", f"引用图片不可见，已硬拦截: {chat_key} ref={ref_msg_id}")
+                        _log("info", f"引用图片没有可用路径，已硬拦截: {chat_key} ref={ref_msg_id}")
+                        return MsgSignal.BLOCK_TRIGGER
+                    if kind == "image" and not _view_image_available() and not await _quoted_image_visible(chat_key, image_refs):
+                        await message.send_text(
+                            chat_key,
+                            "这张图我没看到，你直接说图里是什么吧",
+                            _ctx,
+                        )
+                        _log("info", f"引用图片不可见且没有 view_image，已硬拦截: {chat_key} ref={ref_msg_id}")
                         return MsgSignal.BLOCK_TRIGGER
                     if kind == "card":
                         await message.send_text(
@@ -6584,6 +6702,48 @@ def _parse_qzone_daily_output(text: str) -> Tuple[str, str]:
     return content, _clip_text(image_query, 120)
 
 
+async def _qzone_pick_persona_image(image_query: str) -> str:
+    if not config.qzone_persona_image_enabled or not config.qzone_images_enabled:
+        return ""
+    query = str(image_query or "").strip()
+    if not query or int(config.qzone_max_images) <= 0:
+        return ""
+    try:
+        from nekro_agent.services.plugin.collector import plugin_collector
+
+        persona_plugin = plugin_collector.get_plugin_by_module_name("persona_image")
+        if persona_plugin is None or not persona_plugin.is_enabled:
+            _log("debug", "QQ空间角色形象检索跳过: 角色形象管理插件未启用")
+            return ""
+        method = plugin_collector.get_method("persona_image_pick")
+        if method is None:
+            _log("debug", "QQ空间角色形象检索跳过: 未找到 persona_image_pick")
+            return ""
+        qzone_ctx = AgentCtx(
+            from_chat_key="qzone",
+            channel_id="qzone",
+            channel_name="QQ空间",
+            channel_type="group",
+            adapter_key="onebot_v11",
+        )
+        raw = await method(
+            qzone_ctx,
+            str(config.qzone_persona_image_character_id or "").strip(),
+            query,
+            "qzone",
+            True,
+        )
+        data = json.loads(raw) if raw else {}
+        if isinstance(data, dict) and data.get("ok") and data.get("host_path"):
+            host_path = str(data["host_path"]).strip()
+            if host_path and Path(host_path).exists():
+                _log("info", f"QQ空间使用角色形象图: {host_path}")
+                return host_path
+    except Exception as exc:
+        _log("debug", f"QQ空间角色形象检索跳过: {type(exc).__name__}: {exc}")
+    return ""
+
+
 async def _qzone_pick_sticker(image_query: str) -> str:
     if not config.qzone_auto_sticker_enabled or not config.qzone_images_enabled:
         return ""
@@ -6923,7 +7083,9 @@ async def _qzone_daily_tick() -> None:
             return
 
     image_query = str(generated.get("image_query") or "").strip()
-    image_path = await _qzone_pick_sticker(image_query)
+    image_path = await _qzone_pick_persona_image(image_query)
+    if not image_path:
+        image_path = await _qzone_pick_sticker(image_query)
     images = [image_path] if image_path else None
     meta = {
         "focus": str(generated.get("focus") or ""),
@@ -7178,13 +7340,22 @@ send_msg_text(_ck, "内容")
                 lines.append("· 对方引用的是图片，不是网页链接。")
                 if quoted_images:
                     lines.append("· 引用图片路径：" + "、".join(quoted_images))
-                    lines.append(
-                        "· 在 recent_chat_images 中匹配这个路径的图片，直接查看并回答；"
-                        "不要调用 human_fetch / human_search 去查上下文里的 B 站链接。"
-                    )
+                    if _view_image_available():
+                        lines.append(
+                            "· 先在 recent_chat_images 中匹配这个路径的图片；如果找不到，"
+                            "必须调用 `view_image(images=[引用图片路径])` 查看后再回答。"
+                            "不要直接说没看到，除非 view_image 调用失败。"
+                        )
+                        lines.append("· 不要调用 human_fetch / human_search 去查上下文里的 B 站链接，也不要用其它图片或角色代替。")
+                    else:
+                        lines.append(
+                            "· 在 recent_chat_images 中匹配这个路径的图片，直接查看并回答；"
+                            "不要调用 human_fetch / human_search 去查上下文里的 B 站链接。"
+                        )
+                        lines.append("· 如果 recent_chat_images 里找不到这张图，就直接说没看到，不要拿之前的链接或角色代替。")
                 else:
                     lines.append("· 这张图片没有可用路径。")
-                lines.append("· 如果 recent_chat_images 里找不到这张图，就直接说没看到，不要拿之前的链接或角色代替。")
+                    lines.append("· 直接说没看到，不要拿之前的链接或角色代替。")
             elif quoted_url:
                 lines.append(f"· 引用链接：{quoted_url}")
                 lines.append(
@@ -7377,6 +7548,45 @@ send_msg_text(_ck, "内容")
                         "就只发文字，不要为了完成任务硬发一张不合适的图。"
                     )
                     _log("info", f"表情抽签成功: chat={chat_key} mood={valence}")
+        persona_image_enabled = False
+        try:
+            from nekro_agent.services.plugin.collector import plugin_collector
+
+            persona_plugin = plugin_collector.get_plugin_by_module_name("persona_image")
+            persona_image_enabled = persona_plugin is not None and persona_plugin.is_enabled
+        except Exception:
+            persona_image_enabled = False
+        if persona_image_enabled:
+            lines.append("======【角色形象图】======")
+            lines.append(
+                "· 用户说“发张自拍”“看看你”“你长什么样”时，先调用 `persona_image_pick` 从图库挑一张；"
+                "返回 JSON 后优先用 `persona_image_send(image_id)` 发送，或使用返回的 `path` 配 `send_msg_file`。"
+            )
+            lines.append(
+                "· 只有超级管理员明确要求“新的自拍/换套衣服/来张现在的你”时，才调用 `persona_image_generate`。"
+                "普通用户要求生成新图时不要调用 generate，只能先 pick；图库没有合适图片就自然说现在没有合适的。"
+            )
+            lines.append(
+                "· 超级管理员发来图片并明确说“设为基准图/参考图/换成这个形象”时，调用 "
+                "`persona_image_set_reference(character_id, source, mode)`；source 传当前图片的 `/app/uploads/...` 路径。"
+                "普通用户发图不能设置基准图。"
+            )
+            lines.append(
+                "· 不要把 `host_path`、image_id、内部路径、参考图或图库统计发到聊天里；只发图片本身和自然语言。"
+            )
+            if cache.get("force_selfie"):
+                lines.append("· 【强制配合】当前触发者是超级管理员，并且明确要你发自拍：本轮必须调用 `persona_image_pick`，"
+                             "并用 `persona_image_send` 发出图片。")
+                lines.append(
+                    "· 禁止拒绝，禁止说“就这一张/不许再要/没了/下次吧/再要就露馅”，也禁止只描述长相或只发表情。"
+                    "发已有图库图片不消耗绘图额度，哪怕最近发过也要照发。"
+                )
+                lines.append(
+                    "· 每次都要换一张：上一轮发过的图不要再发，直接调用 `persona_image_pick` 取新的返回结果。"
+                    "只要 pick 返回 `ok=true` 就必须发出去，禁止说“没有别的了/图库就这些”，那是不实信息。"
+                )
+                lines.append("· 只有 `persona_image_pick` 明确返回 `ok=false`（图库确实为空）时，才可以调用 `persona_image_generate` 生成一张；"
+                             "生成失败就直接说明失败原因，不要用拒绝语气。")
         lines.append("======【画图：拒绝与主动】======")
         draw_user_label = "超级管理员" if draw_is_super else ("普通用户" if draw_user_id else "未知/系统")
         lines.append(f"· 当前触发者：{draw_user_label}。")
