@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.0 - 2026-11-25
+
+- 新增错峰开关 `peak_quiet_enabled`：高峰时段（默认工作日 `09:00-12:00`、`14:00-18:00`，对应 OpenCode Go 的 DeepSeek ×2 计费）不参与普通闲聊、不主动冒泡，只回复 @ 和人设名。
+- 新增 `peak_quiet_windows` 与 `peak_quiet_weekdays_only` 配置，支持自定义时段与仅工作日生效。
+- 版本升至 `3.11.0`。
+
 ## 3.10.6 - 2026-11-17
 
 - 修正 `view_image` 可用性检测：按“插件已启用且挂载了 `view_image` 方法”判断，不再依赖 `module_name`（内置插件该字段为空）。

@@ -77,7 +77,7 @@ plugin = NekroPlugin(
     module_name="humanoid_chat",
     description="让回复更像真人：可配置分段与打字节奏、情绪精力、关系记忆、作息疲劳、主动潜水与拟真瑕疵；并提供 DeepSeek 联网搜索与网页抓取。",
     author="afx",
-    version="3.10.6",
+    version="3.11.0",
     url="https://github.com/AdriftXCore/nekro-plugin-humanoid-chat",
     sleep_brief="让聊天回复更像真人，负责分段、打字节奏、情绪精力、作息、主动潜水与联网查询。",
 )
@@ -766,6 +766,24 @@ class HumanoidConfig(ConfigBase):
         default=True,
         title="【作息】夜间仍回复私聊/@",
         description="夜间被直接找时是否仍然回复。关闭后夜间只记录不回复。",
+    )
+    peak_quiet_enabled: bool = Field(
+        default=True,
+        title="【错峰】高峰时段只回 @/人设名",
+        description=(
+            "开启后，在高峰时段不参与普通闲聊、不主动冒泡，只回复 @ 和人设名。"
+            "默认窗口对应 OpenCode Go 的 DeepSeek ×2 计费时段。"
+        ),
+    )
+    peak_quiet_windows: str = Field(
+        default="09:00-12:00,14:00-18:00",
+        title="【错峰】高峰时段",
+        description="逗号分隔的 HH:MM-HH:MM 列表，支持跨零点时段。",
+    )
+    peak_quiet_weekdays_only: bool = Field(
+        default=True,
+        title="【错峰】仅工作日生效",
+        description="开启后只在周一至周五应用高峰时段，周末全天算闲时。",
     )
 
     # --- 主动冒泡 / 潜水 ---
@@ -2455,6 +2473,42 @@ def _is_night() -> bool:
     if start < end:
         return start <= current < end
     return current >= start or current < end
+
+
+def _parse_time_windows(value: str) -> List[Tuple[int, int]]:
+    windows: List[Tuple[int, int]] = []
+    for item in str(value or "").split(","):
+        text = item.strip()
+        if not text:
+            continue
+        parts = text.split("-", 1)
+        if len(parts) != 2:
+            continue
+        start_h, start_m = _parse_hhmm(parts[0], (-1, -1))
+        end_h, end_m = _parse_hhmm(parts[1], (-1, -1))
+        if start_h < 0 or end_h < 0:
+            continue
+        windows.append((start_h * 60 + start_m, end_h * 60 + end_m))
+    return windows
+
+
+def _is_peak_quiet() -> bool:
+    """高峰时段（默认 DeepSeek ×2 计费窗口）只保留直接呼叫回复。"""
+    if not config.peak_quiet_enabled:
+        return False
+    now = _local_now()
+    if config.peak_quiet_weekdays_only and now.weekday() >= 5:
+        return False
+    current = now.hour * 60 + now.minute
+    for start, end in _parse_time_windows(config.peak_quiet_windows):
+        if start == end:
+            continue
+        if start < end:
+            if start <= current < end:
+                return True
+        elif current >= start or current < end:
+            return True
+    return False
 
 
 def _night_factor_delay() -> float:
@@ -4863,6 +4917,9 @@ if NONEBOT_AVAILABLE:
                     target_prob = config.keyword_reply_probability
                     name_called = True
                     break
+            if not name_called and _is_peak_quiet():
+                _log("info", f"高峰时段静默（只回 @/人设名）: {chat_key} 文本={raw_msg[:30]}")
+                return
             if not reason:
                 for word in keywords:
                     if word in raw_lower:
@@ -7844,6 +7901,8 @@ async def _proactive_loop(chat_key: str) -> None:
 async def _proactive_tick(chat_key: str) -> None:
     cfg = config
     if _is_night() and not cfg.proactive_night_enabled:
+        return
+    if _is_peak_quiet():
         return
 
     state = await _load_chat_state(chat_key)

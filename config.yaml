@@ -99,6 +99,9 @@ night_delay_multiplier: 2.0
 night_reply_multiplier: 0.5
 night_silence_groups: true
 night_direct_reply: true
+peak_quiet_enabled: true
+peak_quiet_windows: '09:00-12:00,14:00-18:00'
+peak_quiet_weekdays_only: true
 proactive_enabled: true
 active_chat_probability: 0.0
 proactive_min_interval_minutes: 45
