@@ -77,7 +77,7 @@ plugin = NekroPlugin(
     module_name="humanoid_chat",
     description="让回复更像真人：可配置分段与打字节奏、情绪精力、关系记忆、作息疲劳、主动潜水与拟真瑕疵；并提供 DeepSeek 联网搜索与网页抓取。",
     author="afx",
-    version="3.11.2",
+    version="3.11.3",
     url="https://github.com/AdriftXCore/nekro-plugin-humanoid-chat",
     sleep_brief="让聊天回复更像真人，负责分段、打字节奏、情绪精力、作息、主动潜水与联网查询。",
 )
@@ -92,12 +92,12 @@ plugin = NekroPlugin(
 class HumanoidConfig(ConfigBase):
     # --- 唤醒与漏斗 ---
     extra_bot_names: str = Field(
-        default="",
+        default='次方,少女A',
         title="【唤醒】补充机器人昵称",
         description="除人设中的名字外，额外会被当成在叫你的称呼。逗号分隔，不区分大小写。",
     )
     trigger_keywords: str = Field(
-        default="",
+        default='代码,FPGA,吉他,买什么,推荐,动漫,漫画,游戏',
         title="【唤醒】感兴趣的话题词",
         description="群聊中提到这些词会提高接话概率。逗号分隔；留空则只响应名字与概率。",
     )
@@ -109,7 +109,7 @@ class HumanoidConfig(ConfigBase):
         description="命中后唤醒 AI 自主判断是否接话的概率。",
     )
     reply_probability: float = Field(
-        default=0.0,
+        default=0.05,
         ge=0.0,
         le=1.0,
         title="【唤醒】纯闲聊插话概率",
@@ -134,14 +134,14 @@ class HumanoidConfig(ConfigBase):
         description="用户要自拍时，0 表示只发图库旧图，1 表示总是画新图；明确要新的/现在的/换衣服的仍会画。",
     )
     poke_reply_ai_probability: float = Field(
-        default=0.05,
+        default=0.01,
         ge=0.0,
         le=1.0,
         title="【唤醒】被戳后 AI 回复概率",
         description="被别人戳一戳后，允许 AI 正常接话的概率；设为 0 可完全避免戳一戳消耗 token。",
     )
     poke_reply_poke_probability: float = Field(
-        default=0.15,
+        default=0.5,
         ge=0.0,
         le=1.0,
         title="【唤醒】被戳后戳回去概率",
@@ -186,13 +186,13 @@ class HumanoidConfig(ConfigBase):
         description="一次回复最多拆成多少段，超出部分会合并到最后一段。",
     )
     segment_delay_min: float = Field(
-        default=0.35,
+        default=2.0,
         ge=0.0,
         title="【节奏】段间基础延迟下限（秒）",
         description="每段发送前的基础等待时间下限。",
     )
     segment_delay_max: float = Field(
-        default=1.1,
+        default=5.0,
         ge=0.0,
         title="【节奏】段间基础延迟上限（秒）",
         description="每段发送前的基础等待时间上限。",
@@ -259,14 +259,14 @@ class HumanoidConfig(ConfigBase):
         description="口癖、省略号、重复字、偶发错字后更正。只作用于纯聊天文本，不碰链接/代码/提及。",
     )
     filler_rate: float = Field(
-        default=0.08,
+        default=0.01,
         ge=0.0,
         le=1.0,
         title="【瑕疵】口癖概率",
         description="在句首加入「嗯/诶/那个」等口癖的概率。",
     )
     filler_words: str = Field(
-        default="嗯,诶,那个,让我想想,哈哈,欸",
+        default='那个,让我想想,欸',
         title="【瑕疵】口癖词表",
         description="逗号分隔，随机挑选。",
     )
@@ -285,14 +285,14 @@ class HumanoidConfig(ConfigBase):
         description="偶尔把「好」发成「好好」这类轻微口吃。",
     )
     correction_rate: float = Field(
-        default=0.02,
+        default=0.01,
         ge=0.0,
         le=1.0,
         title="【瑕疵】错字后更正概率",
         description="偶发先发一个打多字/输入法选错词的版本，再补一句更正。概率建议很低。",
     )
     correction_prefix: str = Field(
-        default="啊打错了，",
+        default='打错了，',
         title="【瑕疵】更正前缀",
         description="更正消息前加的口头语。",
     )
@@ -463,7 +463,7 @@ class HumanoidConfig(ConfigBase):
         description="同一用户在该时间内继续发消息，视为连续轰炸。",
     )
     rapid_patience_cost: float = Field(
-        default=6.0,
+        default=10.0,
         ge=0.0,
         title="【情绪】连续消息耐心消耗",
         description="连续轰炸时每次额外消耗的耐心。",
@@ -742,12 +742,12 @@ class HumanoidConfig(ConfigBase):
         description="用于判断白天/夜间，例如 Asia/Shanghai。",
     )
     night_start: str = Field(
-        default="23:30",
+        default='03:00',
         title="【作息】夜间开始",
         description="24 小时制 HH:MM。",
     )
     night_end: str = Field(
-        default="07:30",
+        default='10:00',
         title="【作息】夜间结束",
         description="24 小时制 HH:MM。",
     )
@@ -765,7 +765,7 @@ class HumanoidConfig(ConfigBase):
         description="夜间群聊主动接话概率乘以该值。",
     )
     night_silence_groups: bool = Field(
-        default=True,
+        default=False,
         title="【作息】夜间群聊不主动接话",
         description="夜间未被 @ 的群聊直接保持沉默；私聊/@ 仍按配置处理。",
     )
@@ -845,7 +845,7 @@ class HumanoidConfig(ConfigBase):
         description="上次冒泡没人理时，下次概率按此比例降低。",
     )
     proactive_night_enabled: bool = Field(
-        default=False,
+        default=True,
         title="【主动】夜间也允许冒泡",
         description="默认夜间不主动打扰。",
     )
@@ -922,7 +922,7 @@ class HumanoidConfig(ConfigBase):
         description="允许 AI 在合适场景主动画图；主动画图使用独立概率，不套用用户请求的拒绝概率。",
     )
     draw_proactive_probability: float = Field(
-        default=0.1,
+        default=0.8,
         ge=0.0,
         le=1.0,
         title="【画图】主动画图概率",
@@ -1025,7 +1025,7 @@ class HumanoidConfig(ConfigBase):
         description="用户只说“这个/刚才那个”等模糊指代时，本轮允许自动抓取的概率。明确引用不受此限制。",
     )
     link_context_limit: int = Field(
-        default=5,
+        default=1,
         ge=1,
         le=10,
         title="【联网】最近链接数量",
@@ -1061,7 +1061,7 @@ class HumanoidConfig(ConfigBase):
         description="Bangumi API 地址，默认 https://api.bgm.tv。",
     )
     bangumi_user_agent: str = Field(
-        default="humanoid_chat/3.9.13 (Nekro Agent; +https://github.com/AdriftXCore/nekro-plugin-humanoid-chat)",
+        default='humanoid_chat/3.5.0 (Nekro Agent; +https://github.com/nekro-agent/humanoid-chat)',
         title="【Bangumi】User-Agent",
         description="Bangumi 要求带可识别 User-Agent；一般不用改。",
     )
@@ -1154,13 +1154,13 @@ class HumanoidConfig(ConfigBase):
         description="允许 AI 在合适时机主动发说说；仍受冷却和每日上限限制。",
     )
     qzone_cooldown_minutes: int = Field(
-        default=360,
+        default=361,
         ge=0,
         title="【QQ空间】发布冷却（分钟）",
         description="两次说说之间的最小间隔；0 表示不限制。",
     )
     qzone_max_per_day: int = Field(
-        default=1,
+        default=0,
         ge=0,
         title="【QQ空间】每日发布上限",
         description="每天最多发几条；0 表示不限制。",
@@ -1313,7 +1313,7 @@ class HumanoidConfig(ConfigBase):
         description="vary=轻微改写后发送；skip=直接跳过；off=关闭。",
     )
     debug_log: bool = Field(
-        default=False,
+        default=True,
         title="【调试】详细日志",
         description="打印漏斗判定、延迟、状态更新等详细信息。",
     )

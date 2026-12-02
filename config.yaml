@@ -1,13 +1,17 @@
-extra_bot_names: ''
-trigger_keywords: ''
+extra_bot_names: 次方,少女A
+...
+trigger_keywords: 代码,FPGA,吉他,买什么,推荐,动漫,漫画,游戏
+...
 keyword_reply_probability: 0.8
 reply_probability: 0.05
 reply_cd_seconds: 30
 always_reply_when_mentioned: true
 selfie_generate_probability: 0.2
 ai_self_decision: true
-poke_reply_ai_probability: 0.05
-poke_reply_poke_probability: 0.15
+poke_reply_ai_probability: 0.01
+...
+poke_reply_poke_probability: 0.5
+...
 poke_reply_cooldown_seconds: 60
 auto_split: true
 auto_split_min_chars: 18
@@ -25,12 +29,16 @@ min_segment_gap: 2.0
 burst_probability: 0.18
 interrupt_on_new_message: true
 enable_imperfections: true
-filler_rate: 0.08
-filler_words: 嗯,诶,那个,让我想想,哈哈,欸
+filler_rate: 0.01
+...
+filler_words: 那个,让我想想,欸
+...
 trailing_ellipsis_rate: 0.12
 duplicate_char_rate: 0.03
-correction_rate: 0.02
-correction_prefix: 啊打错了，
+correction_rate: 0.01
+...
+correction_prefix: 打错了，
+...
 mood_baseline: 60
 mood_decay_hours: 6.0
 mood_state_enabled: true
@@ -57,7 +65,8 @@ low_patience_threshold: 30
 patience_start: 70
 patience_recover_per_hour: 8.0
 rapid_message_window: 8.0
-rapid_patience_cost: 6.0
+rapid_patience_cost: 10.0
+...
 familiarity_enabled: true
 familiarity_gain: 1.2
 familiarity_max: 100
@@ -94,11 +103,13 @@ force_mute_default_seconds: 600
 force_mute_max_seconds: 86400
 force_mute_allow_admins: false
 timezone: Asia/Shanghai
-night_start: '23:30'
-night_end: 07:30
+night_start: 03:00
+...
+night_end: '10:00'
 night_delay_multiplier: 2.0
 night_reply_multiplier: 0.5
-night_silence_groups: true
+night_silence_groups: false
+...
 night_direct_reply: true
 peak_quiet_enabled: true
 peak_quiet_windows: '09:00-12:00,14:00-18:00'
@@ -110,19 +121,23 @@ proactive_max_per_day: 4
 proactive_min_group_idle_minutes: 10
 proactive_max_group_idle_minutes: 180
 proactive_ignored_penalty: 0.15
-proactive_night_enabled: false
+proactive_night_enabled: true
+...
 enable_sticker_coordination: true
 media_delay_min: 0.3
 media_delay_max: 1.2
 sticker_emotion_hint: true
 sticker_mood_threshold: 20
-sticker_hint_probability: 0.35
-sticker_cooldown_minutes: 10
+sticker_hint_probability: 0.4
+...
+sticker_cooldown_minutes: 5
+...
 draw_refuse_enabled: true
 draw_refuse_probability: 0.8
 draw_refuse_exempt_superusers: true
 draw_proactive_enabled: true
-draw_proactive_probability: 0.1
+draw_proactive_probability: 0.8
+...
 draw_proactive_cooldown_minutes: 180
 draw_proactive_max_per_day: 1
 human_search_enabled: true
@@ -139,13 +154,15 @@ bili_comments_limit: 10
 bili_comments_sort: hot
 link_fetch_enabled: true
 link_fetch_probability: 0.3
-link_context_limit: 5
+link_context_limit: 1
+...
 link_context_max_age_minutes: 30
 quoted_link_always_fetch: true
 bangumi_enabled: true
 bangumi_access_token: ''
 bangumi_base_url: https://api.bgm.tv
-bangumi_user_agent: humanoid_chat/3.9.23 (Nekro Agent; +https://github.com/AdriftXCore/nekro-plugin-humanoid-chat)
+bangumi_user_agent: humanoid_chat/3.5.0 (Nekro Agent; +https://github.com/nekro-agent/humanoid-chat)
+...
 bangumi_timeout_seconds: 12
 bangumi_search_limit: 5
 bangumi_character_limit: 10
@@ -160,8 +177,10 @@ qzone_max_chars: 1000
 qzone_images_enabled: true
 qzone_max_images: 9
 qzone_proactive_enabled: true
-qzone_cooldown_minutes: 360
-qzone_max_per_day: 1
+qzone_cooldown_minutes: 361
+...
+qzone_max_per_day: 0
+...
 qzone_daily_enabled: true
 qzone_daily_window_start: "09:00"
 qzone_daily_window_end: "23:00"
