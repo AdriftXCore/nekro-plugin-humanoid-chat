@@ -265,7 +265,8 @@
 | `qzone_context_enabled` | `True` | 【QQ空间】每日说说参考所有有群档案的群的近期氛围摘要，不写昵称、群号或原话。 |
 | `qzone_context_max_age_minutes` | `1440` | 【QQ空间】群氛围摘要有效期；超过该时间不再用于说说，`0` 表示不限制。 |
 | `qzone_auto_sticker_enabled` | `True` | 【QQ空间】每日说说自动尝试从表情管理插件挑 1 张合适表情；没有合适结果就纯文字。 |
-| `qzone_persona_image_enabled` | `True` | 【QQ空间】每日说说配图时先尝试从角色形象管理插件挑图，没有合适图片再退回表情包。 |
+| `qzone_persona_image_enabled` | `True` | 【QQ空间】启用角色形象图；关闭后只用表情包。 |
+| `qzone_persona_image_ratio` | `0.5` | 【QQ空间】角色形象图占比：0 只用表情包，1 只用角色图，0.5 各半；取不到自动回退。 |
 | `qzone_persona_image_character_id` | 空 | 【QQ空间】角色形象 ID；留空由 `persona_image` 插件按默认角色解析，多角色实例建议显式填写。 |
 | `qzone_daily_include_bangumi` | `True` | 【QQ空间】每日说说参考 Bangumi 今日放送，作为可选素材，不强制每天提番。 |
 | `qzone_recent_posts_limit` | `8` | 【QQ空间】生成新说说时参考最近多少条已发说说，避免重复。 |

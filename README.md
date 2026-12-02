@@ -4,7 +4,7 @@
 
 > 插件文件：`humanoid_chat.py`
 >
-> 当前版本：`3.11.0`
+> 当前版本：`3.11.1`
 >
 > 适用：Nekro Agent `2.4.x+`
 >
@@ -739,7 +739,8 @@ Nekro 自带长期记忆按 **workspace** 隔离。启用方式：
 | `qzone_enabled` | 是否启用 QQ 空间发说说 |
 | `qzone_daily_enabled` | 是否每天随机自动发一条说说 |
 | `qzone_weather_city` | 每日说说参考天气的城市，默认武汉 |
-| `qzone_persona_image_enabled` | 每日说说是否优先使用角色形象图 |
+| `qzone_persona_image_enabled` | 每日说说是否启用角色形象图 |
+| `qzone_persona_image_ratio` | 角色形象图占比，0.5 表示与表情包各半 |
 | `qzone_persona_image_character_id` | QQ空间使用的角色形象 ID，留空自动解析 |
 | `qzone_auto_sticker_enabled` | 每日说说是否自动尝试配 1 张合适表情 |
 | `debug_log` | 详细日志；排查时临时开启 |

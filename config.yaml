@@ -173,6 +173,7 @@ qzone_context_enabled: true
 qzone_context_max_age_minutes: 1440
 qzone_auto_sticker_enabled: true
 qzone_persona_image_enabled: true
+qzone_persona_image_ratio: 0.5
 qzone_persona_image_character_id: ""
 qzone_daily_include_bangumi: true
 qzone_recent_posts_limit: 8

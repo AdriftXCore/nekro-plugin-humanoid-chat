@@ -77,7 +77,7 @@ plugin = NekroPlugin(
     module_name="humanoid_chat",
     description="让回复更像真人：可配置分段与打字节奏、情绪精力、关系记忆、作息疲劳、主动潜水与拟真瑕疵；并提供 DeepSeek 联网搜索与网页抓取。",
     author="afx",
-    version="3.11.0",
+    version="3.11.1",
     url="https://github.com/AdriftXCore/nekro-plugin-humanoid-chat",
     sleep_brief="让聊天回复更像真人，负责分段、打字节奏、情绪精力、作息、主动潜水与联网查询。",
 )
@@ -1221,8 +1221,15 @@ class HumanoidConfig(ConfigBase):
     )
     qzone_persona_image_enabled: bool = Field(
         default=True,
-        title="【QQ空间】优先使用角色形象图",
-        description="每日说说配图时先尝试从角色形象管理插件挑图，没有合适图片再退回表情包。",
+        title="【QQ空间】启用角色形象图",
+        description="每日说说配图时可以从角色形象管理插件挑图；关闭后只用表情包。",
+    )
+    qzone_persona_image_ratio: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        title="【QQ空间】角色形象图占比",
+        description="0 表示只用表情包，1 表示只用角色形象图，0.5 表示两者各半；取不到时自动回退另一种。",
     )
     qzone_persona_image_character_id: str = Field(
         default="",
@@ -4750,8 +4757,9 @@ async def _trigger_agent_for_context(
     )
     if force_selfie:
         prompt += (
-            "\n· 【强制】对方是超级管理员，并且明确要你发自拍：必须调用 `persona_image_pick` 挑一张，"
-            "再用 `persona_image_send` 发出去。禁止用“就这一张/不许再要/没了”之类的话拒绝，也禁止只描述长相不发图。"
+            "\n· 【强制】对方是超级管理员，并且明确要你发自拍：必须发出图片。"
+            "图库有合适的就 `persona_image_pick`；明确要新的/现在的/换衣服的，或图库没有合适的，直接 `persona_image_generate` 画一张。"
+            "禁止用“就这一张/不许再要/没了”之类的话拒绝，也禁止只描述长相不发图。"
         )
     _log("info", f"唤醒 Agent 评估 [{chat_key}] 原因={reason}")
     await message.push_system(chat_key=chat_key, message=prompt, trigger_agent=True)
@@ -6996,7 +7004,7 @@ async def _qzone_generate_daily_content(
         "- 不要额外补充其它天气、群聊、番剧、计划或多个生活片段，避免清单感\n"
         "- 不暴露 AI 身份，不写群友昵称、群号、原话、聊天记录、链接、他人隐私、联系方式、住址、定位\n"
         "- 不要复用最近说说里的相同开头、相同句式或相同主题\n"
-        "- 如果适合配一张表情包，给出 image_query（描述场景和情绪）；不适合就留空字符串\n"
+        "- 如果适合配图，给出 image_query（描述场景、情绪或想要的画面，表情包和角色图都会用这个描述检索）；完全不适合配图就留空字符串\n"
         "- 只输出 JSON：{\"content\":\"说说正文\",\"image_query\":\"表情检索描述或空字符串\"}\n"
         "- 如果确实没什么想发，输出 {\"content\":\"EMPTY\",\"image_query\":\"\"}"
     )
@@ -7140,9 +7148,18 @@ async def _qzone_daily_tick() -> None:
             return
 
     image_query = str(generated.get("image_query") or "").strip()
-    image_path = await _qzone_pick_persona_image(image_query)
-    if not image_path:
-        image_path = await _qzone_pick_sticker(image_query)
+    persona_path = ""
+    sticker_path = ""
+    persona_ratio = _clamp(float(config.qzone_persona_image_ratio), 0.0, 1.0)
+    if random.random() < persona_ratio:
+        persona_path = await _qzone_pick_persona_image(image_query)
+        if not persona_path:
+            sticker_path = await _qzone_pick_sticker(image_query)
+    else:
+        sticker_path = await _qzone_pick_sticker(image_query)
+        if not sticker_path:
+            persona_path = await _qzone_pick_persona_image(image_query)
+    image_path = persona_path or sticker_path
     images = [image_path] if image_path else None
     meta = {
         "focus": str(generated.get("focus") or ""),
@@ -7620,8 +7637,13 @@ send_msg_text(_ck, "内容")
                 "返回 JSON 后优先用 `persona_image_send(image_id)` 发送，或使用返回的 `path` 配 `send_msg_file`。"
             )
             lines.append(
-                "· 只有超级管理员明确要求“新的自拍/换套衣服/来张现在的你”时，才调用 `persona_image_generate`。"
-                "普通用户要求生成新图时不要调用 generate，只能先 pick；图库没有合适图片就自然说现在没有合适的。"
+                "· 自拍和画图是同一件事：`persona_image_generate` 就是按角色设定画一张新的形象图。"
+                "当用户要“新的 / 现在的 / 刚拍的 / 换套衣服 / 换个场景”的自拍，或图库没有合适图片时，"
+                "超级管理员直接调用 `persona_image_generate` 画一张，再用 `persona_image_send` 发出。"
+            )
+            lines.append(
+                "· 普通用户只能先用 `persona_image_pick`，不能 generate；超级管理员可以用 generate。"
+                "generate 受每日额度和冷却限制，被限制时如实说明原因，不要假装已经画好，也不要用旧图冒充新图。"
             )
             lines.append(
                 "· 超级管理员发来图片并明确说“设为基准图/参考图/换成这个形象”时，调用 "
@@ -7632,8 +7654,8 @@ send_msg_text(_ck, "内容")
                 "· 不要把 `host_path`、image_id、内部路径、参考图或图库统计发到聊天里；只发图片本身和自然语言。"
             )
             if cache.get("force_selfie"):
-                lines.append("· 【强制配合】当前触发者是超级管理员，并且明确要你发自拍：本轮必须调用 `persona_image_pick`，"
-                             "并用 `persona_image_send` 发出图片。")
+                lines.append("· 【强制配合】当前触发者是超级管理员，并且明确要你发自拍：本轮必须发出图片。"
+                             "图库有合适的就 `persona_image_pick`；明确要新的/现在的/换衣服的，或图库没有合适的，直接 `persona_image_generate` 画一张。")
                 lines.append(
                     "· 禁止拒绝，禁止说“就这一张/不许再要/没了/下次吧/再要就露馅”，也禁止只描述长相或只发表情。"
                     "发已有图库图片不消耗绘图额度，哪怕最近发过也要照发。"
@@ -7642,8 +7664,8 @@ send_msg_text(_ck, "内容")
                     "· 每次都要换一张：上一轮发过的图不要再发，直接调用 `persona_image_pick` 取新的返回结果。"
                     "只要 pick 返回 `ok=true` 就必须发出去，禁止说“没有别的了/图库就这些”，那是不实信息。"
                 )
-                lines.append("· 只有 `persona_image_pick` 明确返回 `ok=false`（图库确实为空）时，才可以调用 `persona_image_generate` 生成一张；"
-                             "生成失败就直接说明失败原因，不要用拒绝语气。")
+                lines.append("· 如果 `persona_image_generate` 被每日额度或冷却拦住，退回 `persona_image_pick` 发一张已有图，"
+                             "并如实说明是图库里的；不要用拒绝语气。")
         lines.append("======【画图：拒绝与主动】======")
         draw_user_label = "超级管理员" if draw_is_super else ("普通用户" if draw_user_id else "未知/系统")
         lines.append(f"· 当前触发者：{draw_user_label}。")
