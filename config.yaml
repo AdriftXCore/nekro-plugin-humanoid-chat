@@ -4,6 +4,7 @@ keyword_reply_probability: 0.8
 reply_probability: 0.05
 reply_cd_seconds: 30
 always_reply_when_mentioned: true
+selfie_generate_probability: 0.2
 ai_self_decision: true
 poke_reply_ai_probability: 0.05
 poke_reply_poke_probability: 0.15

@@ -77,7 +77,7 @@ plugin = NekroPlugin(
     module_name="humanoid_chat",
     description="让回复更像真人：可配置分段与打字节奏、情绪精力、关系记忆、作息疲劳、主动潜水与拟真瑕疵；并提供 DeepSeek 联网搜索与网页抓取。",
     author="afx",
-    version="3.11.1",
+    version="3.11.2",
     url="https://github.com/AdriftXCore/nekro-plugin-humanoid-chat",
     sleep_brief="让聊天回复更像真人，负责分段、打字节奏、情绪精力、作息、主动潜水与联网查询。",
 )
@@ -125,6 +125,13 @@ class HumanoidConfig(ConfigBase):
         default=True,
         title="【唤醒】@ 与私聊必回",
         description="被 @ 或私聊时无视概率与冷却，必定唤醒 AI。",
+    )
+    selfie_generate_probability: float = Field(
+        default=0.2,
+        ge=0.0,
+        le=1.0,
+        title="【角色形象】自拍时画新图的概率",
+        description="用户要自拍时，0 表示只发图库旧图，1 表示总是画新图；明确要新的/现在的/换衣服的仍会画。",
     )
     poke_reply_ai_probability: float = Field(
         default=0.05,
@@ -1343,12 +1350,39 @@ _SELFIE_REQUEST_WORDS = (
     "发别的",
     "来张别的",
     "别的图",
+    "换套衣服",
+    "换衣服",
+    "换个场景",
+    "重新画",
+    "现在的你",
+    "刚拍的",
+    "来张新的",
 )
 
 
 def _is_selfie_request(text: str) -> bool:
     value = str(text or "").lower()
     return any(word in value for word in _SELFIE_REQUEST_WORDS)
+
+
+_NEW_SELFIE_WORDS = (
+    "新的自拍",
+    "新自拍",
+    "现在的你",
+    "刚拍的",
+    "换套衣服",
+    "换衣服",
+    "换个场景",
+    "重新画",
+    "画一张",
+    "生成一张",
+    "来张新的",
+)
+
+
+def _is_explicit_new_selfie(text: str) -> bool:
+    value = str(text or "").lower()
+    return any(word in value for word in _NEW_SELFIE_WORDS)
 
 
 class HumanSearchError(RuntimeError):
@@ -7637,9 +7671,9 @@ send_msg_text(_ck, "内容")
                 "返回 JSON 后优先用 `persona_image_send(image_id)` 发送，或使用返回的 `path` 配 `send_msg_file`。"
             )
             lines.append(
-                "· 自拍和画图是同一件事：`persona_image_generate` 就是按角色设定画一张新的形象图。"
-                "当用户要“新的 / 现在的 / 刚拍的 / 换套衣服 / 换个场景”的自拍，或图库没有合适图片时，"
-                "超级管理员直接调用 `persona_image_generate` 画一张，再用 `persona_image_send` 发出。"
+                "· 自拍和画图是同一件事：`persona_image_pick` 发图库旧图，`persona_image_generate` 画一张新图。"
+                "默认优先 pick；只有本轮抽签要求画新图，或用户明确要“新的 / 现在的 / 刚拍的 / 换套衣服 / 换个场景”，"
+                "或图库没有合适图片时，超级管理员才调用 `persona_image_generate` 画，再用 `persona_image_send` 发出。"
             )
             lines.append(
                 "· 普通用户只能先用 `persona_image_pick`，不能 generate；超级管理员可以用 generate。"
@@ -7653,6 +7687,19 @@ send_msg_text(_ck, "内容")
             lines.append(
                 "· 不要把 `host_path`、image_id、内部路径、参考图或图库统计发到聊天里；只发图片本身和自然语言。"
             )
+            selfie_text = _LAST_INBOUND_TEXT.get(chat_key, "")
+            if _is_selfie_request(selfie_text):
+                explicit_new = _is_explicit_new_selfie(selfie_text)
+                draw_new = explicit_new or random.random() < float(config.selfie_generate_probability)
+                if _is_super_user(trigger_sender) and draw_new:
+                    lines.append(
+                        "· 本轮自拍抽签：画新图。调用 `persona_image_generate` 生成一张，再用 `persona_image_send` 发出；"
+                        "生成被额度或冷却拦住时再回退 `persona_image_pick`。"
+                    )
+                else:
+                    lines.append(
+                        "· 本轮自拍抽签：发旧图。先调用 `persona_image_pick`；只有图库没有可用图片时才考虑 generate。"
+                    )
             if cache.get("force_selfie"):
                 lines.append("· 【强制配合】当前触发者是超级管理员，并且明确要你发自拍：本轮必须发出图片。"
                              "图库有合适的就 `persona_image_pick`；明确要新的/现在的/换衣服的，或图库没有合适的，直接 `persona_image_generate` 画一张。")

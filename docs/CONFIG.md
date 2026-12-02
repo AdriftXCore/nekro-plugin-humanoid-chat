@@ -13,6 +13,7 @@
 | `reply_probability` | `0.0` | 【唤醒】纯闲聊插话概率：没有命中名字/话题时的搭话概率。建议 0 或 0.02，避免打扰。 |
 | `reply_cd_seconds` | `30` | 【唤醒】群聊插话冷却（秒）：非直接呼叫的主动接话后，群内冷却时间。直接叫名字/@/私聊不受此限制。 |
 | `always_reply_when_mentioned` | `True` | 【唤醒】@ 与私聊必回：被 @ 或私聊时无视概率与冷却，必定唤醒 AI。 |
+| `selfie_generate_probability` | `0.2` | 【角色形象】用户要自拍时画新图的概率：0 只发旧图，1 总是画新图；明确要新的/换衣服的仍会画。 |
 | `ai_self_decision` | `True` | 【唤醒】AI 自主决定是否插话：被话题/名字唤醒后，由 AI 结合上下文判断；觉得突兀可以保持沉默。 |
 | `poke_reply_ai_probability` | `0.05` | 【唤醒】被戳后 AI 回复概率；设为 `0` 可完全避免戳一戳消耗 token。 |
 | `poke_reply_poke_probability` | `0.15` | 【唤醒】被戳后戳回去概率；不调用 LLM。与 AI 概率相加超过 1 时按比例归一化。 |
